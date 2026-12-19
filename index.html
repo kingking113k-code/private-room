@@ -200,6 +200,7 @@
     const DB_URL = 'https://private-room-d8e00-default-rtdb.europe-west1.firebasedatabase.app';
     const ROOM_MESSAGES_PATH = 'rooms/main/messages';
     const ROOM_STORIES_PATH = 'rooms/main/stories';
+    const ROOM_CALL_PATH = 'rooms/main/call';
 
     const state = {
       password: localStorage.getItem('pr_pass') || '1234',
@@ -212,13 +213,17 @@
       deferredPrompt: null,
       audioCtx: null,
       ringTimer: null,
+      ringbackTimer: null,
       titleTimer: null,
       callTimerInt: null,
       callSeconds: 0,
       localStream: null,
       mediaRecorder: null,
       recordedChunks: [],
-      storyTimer: null
+      storyTimer: null,
+      activeCall: null,
+      lastCallKey: null,
+      isCaller: false
     };
 
     const $ = (id) => document.getElementById(id);
@@ -256,7 +261,7 @@
       $('installBtn').classList.add('hidden');
     });
 
-    // صوت الرنين (نغمة أوضح قابلة للتعديل)
+    // صوت الرنين ونغمة الانتظار
     function unlockAudio() {
       if (!state.audioCtx) {
         const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -295,6 +300,20 @@
         document.title = toggle ? '🔔 مكالمة واردة!' : 'الغرفة الخاصة';
         toggle = !toggle;
       }, 700);
+      if (navigator.vibrate) {
+        navigator.vibrate([400, 200, 400, 200, 400]);
+      }
+    }
+
+    function startRingback() {
+      stopRingback();
+      playTone();
+      state.ringbackTimer = setInterval(playTone, 2400);
+    }
+
+    function stopRingback() {
+      clearInterval(state.ringbackTimer);
+      state.ringbackTimer = null;
     }
 
     function stopRing() {
@@ -302,7 +321,9 @@
       clearInterval(state.titleTimer);
       state.ringTimer = null;
       state.titleTimer = null;
+      stopRingback();
       document.title = 'الغرفة الخاصة';
+      if (navigator.vibrate) navigator.vibrate(0);
     }
 
     $('ringPermBtn').addEventListener('click', async () => {
@@ -336,9 +357,10 @@
 
     async function syncFromCloud(notifyIncoming = true) {
       try {
-        const [msgsObj, storiesObj] = await Promise.all([
+        const [msgsObj, storiesObj, callObj] = await Promise.all([
           dbReq(ROOM_MESSAGES_PATH),
-          dbReq(ROOM_STORIES_PATH)
+          dbReq(ROOM_STORIES_PATH),
+          dbReq(ROOM_CALL_PATH)
         ]);
 
         const list = msgsObj
@@ -363,6 +385,7 @@
         saveData();
         renderMessages();
         renderStories();
+        handleCallSignal(callObj);
 
         $('connDot').className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0';
         $('presenceText').textContent = 'متصل ومزامن';
@@ -378,6 +401,94 @@
         $('connDot').className = 'w-2.5 h-2.5 rounded-full bg-amber-400 shrink-0';
         $('presenceText').textContent = 'وضع محلي (تحقق من الاتصال)';
       }
+    }
+
+    // إشارات المكالمة والرنين
+    function cleanupLocalMedia() {
+      clearInterval(state.callTimerInt);
+      state.callTimerInt = null;
+      if (state.mediaRecorder && state.mediaRecorder.state !== 'inactive') {
+        try { state.mediaRecorder.stop(); } catch {}
+      }
+      state.localStream?.getTracks().forEach(t => t.stop());
+      state.localStream = null;
+      $('localVideo').srcObject = null;
+    }
+
+    function startCallTimer() {
+      clearInterval(state.callTimerInt);
+      state.callSeconds = 0;
+      $('callTimer').textContent = '00:00';
+      state.callTimerInt = setInterval(() => {
+        state.callSeconds++;
+        const m = String(Math.floor(state.callSeconds / 60)).padStart(2, '0');
+        const s = String(state.callSeconds % 60).padStart(2, '0');
+        $('callTimer').textContent = `${m}:${s}`;
+      }, 1000);
+    }
+
+    async function attachMedia(withVideo) {
+      try {
+        state.localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: withVideo });
+        $('localVideo').srcObject = state.localStream;
+      } catch {
+        $('callStatus').textContent = 'تعذر فتح الكاميرا/المايك (تحقق من الأذونات)';
+      }
+    }
+
+    function handleCallSignal(call) {
+      if (!call || !call.callId) return;
+      const isFresh = Date.now() - (call.updatedAt || 0) < 120000;
+      const key = `${call.callId}:${call.status}`;
+      if (key === state.lastCallKey) return;
+      state.lastCallKey = key;
+      state.activeCall = call;
+
+      if (call.caller !== state.nick && call.status === 'ringing' && isFresh) {
+        $('incomingTitle').textContent = `مكالمة ${call.type === 'video' ? 'فيديو' : 'صوتية'} واردة من ${call.caller}`;
+        $('incomingModal').classList.remove('hidden');
+        startRing();
+        if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
+          new Notification('مكالمة واردة - الغرفة الخاصة', { body: `اتصال من ${call.caller}` });
+        }
+        return;
+      }
+
+      if (call.status === 'accepted') {
+        stopRing();
+        $('incomingModal').classList.add('hidden');
+        $('callOverlay').classList.remove('hidden');
+        const withVideo = call.type === 'video';
+        $('audioCallBadge').classList.toggle('hidden', withVideo);
+        $('callStatus').textContent = 'متصل الآن';
+        if (!state.localStream) attachMedia(withVideo);
+        if (!state.callTimerInt) startCallTimer();
+        return;
+      }
+
+      if (call.status === 'rejected' || call.status === 'ended') {
+        stopRing();
+        $('incomingModal').classList.add('hidden');
+        $('callOverlay').classList.add('hidden');
+        cleanupLocalMedia();
+        state.isCaller = false;
+      }
+    }
+
+    async function startCall(withVideo) {
+      unlockAudio();
+      const type = withVideo ? 'video' : 'audio';
+      const callId = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const payload = { callId, caller: state.nick, type, status: 'ringing', updatedAt: Date.now() };
+      state.isCaller = true;
+      state.activeCall = payload;
+      state.lastCallKey = `${callId}:ringing`;
+      $('callOverlay').classList.remove('hidden');
+      $('audioCallBadge').classList.toggle('hidden', withVideo);
+      $('callStatus').textContent = withVideo ? 'جاري الرنين (فيديو)...' : 'جاري الرنين (صوتي)...';
+      startRingback();
+      await attachMedia(withVideo);
+      try { await dbReq(ROOM_CALL_PATH, 'PUT', payload); } catch {}
     }
 
     // الدخول والقفل
@@ -397,7 +508,7 @@
       renderAll();
       syncFromCloud(false);
       clearInterval(syncInterval);
-      syncInterval = setInterval(() => syncFromCloud(true), 2000);
+      syncInterval = setInterval(() => syncFromCloud(true), 1500);
     });
 
     $('lockBtn').addEventListener('click', () => {
@@ -679,28 +790,7 @@
       } catch {}
     });
 
-    // المكالمات (معاينة واجهة + تسجيل صوتي)
-    async function startCall(withVideo) {
-      unlockAudio();
-      $('callOverlay').classList.remove('hidden');
-      $('audioCallBadge').classList.toggle('hidden', withVideo);
-      $('callStatus').textContent = withVideo ? 'مكالمة فيديو...' : 'مكالمة صوتية...';
-      try {
-        state.localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: withVideo });
-        $('localVideo').srcObject = state.localStream;
-      } catch {
-        $('callStatus').textContent = 'تعذر فتح الكاميرا/المايك (تحقق من الأذونات)';
-      }
-      state.callSeconds = 0;
-      clearInterval(state.callTimerInt);
-      state.callTimerInt = setInterval(() => {
-        state.callSeconds++;
-        const m = String(Math.floor(state.callSeconds / 60)).padStart(2, '0');
-        const s = String(state.callSeconds % 60).padStart(2, '0');
-        $('callTimer').textContent = `${m}:${s}`;
-      }, 1000);
-    }
-
+    // أزرار المكالمات
     $('audioCallBtn').addEventListener('click', () => startCall(false));
     $('videoCallBtn').addEventListener('click', () => startCall(true));
 
@@ -721,9 +811,8 @@
         state.mediaRecorder.ondataavailable = (e) => state.recordedChunks.push(e.data);
         state.mediaRecorder.onstop = () => {
           const blob = new Blob(state.recordedChunks, { type: 'audio/webm' });
-          const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
-          a.href = url;
+          a.href = URL.createObjectURL(blob);
           a.download = `call-${Date.now()}.webm`;
           a.click();
           state.mediaRecorder = null;
@@ -736,24 +825,41 @@
       }
     });
 
-    $('hangupBtn').addEventListener('click', () => {
-      clearInterval(state.callTimerInt);
-      if (state.mediaRecorder && state.mediaRecorder.state !== 'inactive') state.mediaRecorder.stop();
-      state.localStream?.getTracks().forEach(t => t.stop());
-      state.localStream = null;
-      $('localVideo').srcObject = null;
-      $('callOverlay').classList.add('hidden');
+    $('hangupBtn').addEventListener('click', async () => {
       stopRing();
+      cleanupLocalMedia();
+      $('callOverlay').classList.add('hidden');
+      const next = { ...(state.activeCall || { callId: String(Date.now()), caller: state.nick, type: 'audio' }), status: 'ended', updatedAt: Date.now() };
+      state.activeCall = next;
+      state.lastCallKey = `${next.callId}:ended`;
+      try { await dbReq(ROOM_CALL_PATH, 'PUT', next); } catch {}
     });
 
-    $('acceptCallBtn').addEventListener('click', () => {
-      $('incomingModal').classList.add('hidden');
+    $('acceptCallBtn').addEventListener('click', async () => {
+      unlockAudio();
       stopRing();
-      startCall(true);
+      $('incomingModal').classList.add('hidden');
+      const current = state.activeCall || { callId: String(Date.now()), caller: 'غير معروف', type: 'audio' };
+      const next = { ...current, status: 'accepted', updatedAt: Date.now() };
+      state.activeCall = next;
+      state.lastCallKey = `${next.callId}:accepted`;
+      $('callOverlay').classList.remove('hidden');
+      const withVideo = current.type === 'video';
+      $('audioCallBadge').classList.toggle('hidden', withVideo);
+      $('callStatus').textContent = 'متصل الآن';
+      await attachMedia(withVideo);
+      startCallTimer();
+      try { await dbReq(ROOM_CALL_PATH, 'PUT', next); } catch {}
     });
-    $('rejectCallBtn').addEventListener('click', () => {
-      $('incomingModal').classList.add('hidden');
+
+    $('rejectCallBtn').addEventListener('click', async () => {
       stopRing();
+      $('incomingModal').classList.add('hidden');
+      const current = state.activeCall || { callId: String(Date.now()), caller: 'غير معروف', type: 'audio' };
+      const next = { ...current, status: 'rejected', updatedAt: Date.now() };
+      state.activeCall = next;
+      state.lastCallKey = `${next.callId}:rejected`;
+      try { await dbReq(ROOM_CALL_PATH, 'PUT', next); } catch {}
     });
 
     function renderAll() {
