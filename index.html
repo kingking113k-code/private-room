@@ -60,11 +60,11 @@
 
       <div class="flex items-center gap-1.5 shrink-0">
         <button id="ringPermBtn" title="تفعيل الرنة والإشعارات" class="px-2.5 py-1.5 rounded-xl bg-amber-500/15 text-amber-300 text-xs font-semibold">🔔 الرنة</button>
-        <button id="muteBtn" title="كتم صوت الإشعارات" class="px-2 py-1.5 rounded-xl bg-slate-800 text-slate-200 text-xs">🔊</button>
+        <button id="muteBtn" title="كتم صوت الإشعارات" class="px-2.5 py-1.5 rounded-xl bg-slate-800 text-slate-200 text-xs">🔊</button>
         <button id="audioCallBtn" title="مكالمة صوتية" class="px-2.5 py-1.5 rounded-xl bg-emerald-500/20 text-emerald-300 text-xs font-semibold">📞</button>
         <button id="videoCallBtn" title="مكالمة فيديو" class="px-2.5 py-1.5 rounded-xl bg-sky-500/20 text-sky-300 text-xs font-semibold">🎥</button>
-        <button id="securityBtn" title="إعدادات الأمان" class="px-2 py-1.5 rounded-xl bg-slate-800 text-slate-200 text-xs">🛡️</button>
-        <button id="lockBtn" title="قفل الغرفة" class="px-2 py-1.5 rounded-xl bg-rose-500/20 text-rose-300 text-xs">🔒</button>
+        <button id="securityBtn" title="إعدادات الأمان" class="px-2.5 py-1.5 rounded-xl bg-slate-800 text-slate-200 text-xs">🛡️</button>
+        <button id="lockBtn" title="قفل الغرفة" class="px-2.5 py-1.5 rounded-xl bg-rose-500/20 text-rose-300 text-xs">🔒</button>
       </div>
     </header>
 
@@ -86,7 +86,7 @@
     <!-- الرسائل -->
     <main id="messagesList" class="flex-1 overflow-y-auto p-3 space-y-2.5">
       <div class="text-center text-xs text-slate-500 py-8">
-        النسخة تعمل محليًا (معاينة فورية). لربط الموبايلين عبر الإنترنت، اربط إعدادات Firebase داخل الكود وارفع الملف على استضافة HTTPS.
+        جاري الاتصال بقاعدة البيانات للمزامنة اللحظية...
       </div>
     </main>
 
@@ -197,6 +197,10 @@
   </div>
 
   <script>
+    const DB_URL = 'https://private-room-d8e00-default-rtdb.europe-west1.firebasedatabase.app';
+    const ROOM_MESSAGES_PATH = 'rooms/main/messages';
+    const ROOM_STORIES_PATH = 'rooms/main/stories';
+
     const state = {
       password: localStorage.getItem('pr_pass') || '1234',
       nick: localStorage.getItem('pr_nick') || 'أنا',
@@ -252,7 +256,7 @@
       $('installBtn').classList.add('hidden');
     });
 
-    // صوت الرنين
+    // صوت الرنين (نغمة أوضح قابلة للتعديل)
     function unlockAudio() {
       if (!state.audioCtx) {
         const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -264,17 +268,22 @@
     }
 
     function playTone() {
-      if (state.muted || !state.audioCtx) return;
-      const osc = state.audioCtx.createOscillator();
-      const gain = state.audioCtx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(880, state.audioCtx.currentTime);
-      gain.gain.setValueAtTime(0.12, state.audioCtx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, state.audioCtx.currentTime + 0.45);
-      osc.connect(gain);
-      gain.connect(state.audioCtx.destination);
-      osc.start();
-      osc.stop(state.audioCtx.currentTime + 0.45);
+      if (state.muted) return;
+      unlockAudio();
+      if (!state.audioCtx) return;
+      [900, 1200].forEach((freq, i) => {
+        const osc = state.audioCtx.createOscillator();
+        const gain = state.audioCtx.createGain();
+        const start = state.audioCtx.currentTime + i * 0.18;
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, start);
+        gain.gain.setValueAtTime(0.14, start);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.16);
+        osc.connect(gain);
+        gain.connect(state.audioCtx.destination);
+        osc.start(start);
+        osc.stop(start + 0.18);
+      });
     }
 
     function startRing() {
@@ -309,6 +318,68 @@
       $('muteBtn').textContent = state.muted ? '🔇' : '🔊';
     });
 
+    // Firebase REST Helper
+    async function dbReq(path, method = 'GET', body = null) {
+      const cleanUrl = DB_URL.replace(/\/+$/, '');
+      const res = await fetch(`${cleanUrl}/${path}.json`, {
+        method,
+        headers: body !== null ? { 'Content-Type': 'application/json' } : undefined,
+        body: body !== null ? JSON.stringify(body) : undefined
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    }
+
+    let knownMsgIds = new Set();
+    let firstSyncDone = false;
+    let syncInterval = null;
+
+    async function syncFromCloud(notifyIncoming = true) {
+      try {
+        const [msgsObj, storiesObj] = await Promise.all([
+          dbReq(ROOM_MESSAGES_PATH),
+          dbReq(ROOM_STORIES_PATH)
+        ]);
+
+        const list = msgsObj
+          ? Object.entries(msgsObj).map(([_id, v]) => ({ _id, ...v }))
+          : [];
+        list.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+
+        const currentIds = new Set(list.map(m => m._id));
+        const hasNewFromOther = firstSyncDone && notifyIncoming && list.some(
+          m => !knownMsgIds.has(m._id) && m.sender !== state.nick
+        );
+
+        knownMsgIds = currentIds;
+        firstSyncDone = true;
+        state.messages = list;
+
+        state.stories = storiesObj
+          ? Object.entries(storiesObj).map(([_id, v]) => ({ _id, ...v }))
+          : [];
+        state.stories.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+
+        saveData();
+        renderMessages();
+        renderStories();
+
+        $('connDot').className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0';
+        $('presenceText').textContent = 'متصل ومزامن';
+
+        if (hasNewFromOther) {
+          playTone();
+          if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
+            const latest = list[list.length - 1];
+            new Notification('الغرفة الخاصة', { body: `${latest.sender}: ${latest.text || 'مرفق جديد'}` });
+          }
+        }
+      } catch {
+        $('connDot').className = 'w-2.5 h-2.5 rounded-full bg-amber-400 shrink-0';
+        $('presenceText').textContent = 'وضع محلي (تحقق من الاتصال)';
+      }
+    }
+
     // الدخول والقفل
     $('unlockBtn').addEventListener('click', () => {
       const p = $('passInput').value.trim();
@@ -324,6 +395,9 @@
       $('appShell').classList.remove('hidden');
       unlockAudio();
       renderAll();
+      syncFromCloud(false);
+      clearInterval(syncInterval);
+      syncInterval = setInterval(() => syncFromCloud(true), 2000);
     });
 
     $('lockBtn').addEventListener('click', () => {
@@ -332,7 +406,7 @@
       $('passInput').value = '';
     });
 
-    // حفظ الرسائل والستوري
+    // حفظ الرسائل والستوري محليًا
     function saveData() {
       localStorage.setItem('pr_msgs', JSON.stringify(state.messages));
       localStorage.setItem('pr_stories', JSON.stringify(state.stories));
@@ -340,9 +414,9 @@
 
     function purgeExpired() {
       const now = Date.now();
-      state.stories = state.stories.filter(s => now - s.createdAt < 86400000);
+      state.stories = state.stories.filter(s => now - (s.createdAt || 0) < 86400000);
       if (state.autoDeleteSec > 0) {
-        state.messages = state.messages.filter(m => (now - m.createdAt) / 1000 < state.autoDeleteSec);
+        state.messages = state.messages.filter(m => (now - (m.createdAt || 0)) / 1000 < state.autoDeleteSec);
       }
     }
 
@@ -381,17 +455,27 @@
       $('replyBar').classList.remove('hidden');
     };
 
-    window.reactMsg = (idx) => {
-      if (!state.messages[idx]) return;
-      state.messages[idx].likes = (state.messages[idx].likes || 0) + 1;
+    window.reactMsg = async (idx) => {
+      const m = state.messages[idx];
+      if (!m) return;
+      const nextLikes = (m.likes || 0) + 1;
+      m.likes = nextLikes;
       saveData();
       renderMessages();
+      if (m._id) {
+        try { await dbReq(`${ROOM_MESSAGES_PATH}/${m._id}`, 'PATCH', { likes: nextLikes }); } catch {}
+      }
     };
 
-    window.deleteMsg = (idx) => {
+    window.deleteMsg = async (idx) => {
+      const m = state.messages[idx];
       state.messages.splice(idx, 1);
       saveData();
       renderMessages();
+      if (m && m._id) {
+        knownMsgIds.delete(m._id);
+        try { await dbReq(`${ROOM_MESSAGES_PATH}/${m._id}`, 'DELETE'); } catch {}
+      }
     };
 
     $('cancelReplyBtn').addEventListener('click', () => {
@@ -399,21 +483,33 @@
       $('replyBar').classList.add('hidden');
     });
 
-    function sendMessage(payload = {}) {
+    async function sendMessage(payload = {}) {
       const text = $('msgInput').value.trim();
       if (!text && !payload.image && !payload.audio) return;
-      state.messages.push({
+      const msg = {
         sender: state.nick,
         text,
         reply: state.replyTo,
         createdAt: Date.now(),
+        likes: 0,
         ...payload
-      });
+      };
       $('msgInput').value = '';
       state.replyTo = null;
       $('replyBar').classList.add('hidden');
+
+      state.messages.push(msg);
       saveData();
       renderMessages();
+
+      try {
+        const created = await dbReq(ROOM_MESSAGES_PATH, 'POST', msg);
+        if (created && created.name) {
+          msg._id = created.name;
+          knownMsgIds.add(created.name);
+        }
+        await syncFromCloud(false);
+      } catch {}
     }
 
     $('sendBtn').addEventListener('click', () => sendMessage());
@@ -504,21 +600,26 @@
       if (f) pendingStoryImg = await compressImage(f, 800);
     });
 
-    $('publishStoryBtn').addEventListener('click', () => {
+    $('publishStoryBtn').addEventListener('click', async () => {
       const text = $('storyText').value.trim();
       if (!text && !pendingStoryImg) return;
-      state.stories.push({
+      const story = {
         author: state.nick,
         text,
         image: pendingStoryImg,
         createdAt: Date.now()
-      });
+      };
+      state.stories.push(story);
       $('storyText').value = '';
       $('storyImage').value = '';
       pendingStoryImg = null;
       $('storyModal').classList.add('hidden');
       saveData();
       renderStories();
+      try {
+        await dbReq(ROOM_STORIES_PATH, 'POST', story);
+        await syncFromCloud(false);
+      } catch {}
     });
 
     window.openStory = (i) => {
@@ -563,12 +664,19 @@
       $('securityModal').classList.add('hidden');
       renderMessages();
     });
-    $('wipeRoomBtn').addEventListener('click', () => {
+    $('wipeRoomBtn').addEventListener('click', async () => {
       state.messages = [];
       state.stories = [];
+      knownMsgIds.clear();
       saveData();
       renderAll();
       $('securityModal').classList.add('hidden');
+      try {
+        await Promise.all([
+          dbReq(ROOM_MESSAGES_PATH, 'DELETE'),
+          dbReq(ROOM_STORIES_PATH, 'DELETE')
+        ]);
+      } catch {}
     });
 
     // المكالمات (معاينة واجهة + تسجيل صوتي)
