@@ -1,0 +1,657 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="الغرفة الخاصة" />
+  <title>الغرفة الخاصة</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body { height: 100%; margin: 0; background: #090d16; color: #f8fafc; font-family: system-ui, -apple-system, sans-serif; overflow: hidden; }
+    .glass { background: rgba(15, 23, 42, 0.85); backdrop-filter: blur(14px); border: 1px solid rgba(148, 163, 184, 0.16); }
+    .story-ring { background: linear-gradient(135deg, #38bdf8, #818cf8, #f472b6); padding: 2px; border-radius: 9999px; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body>
+  <!-- شاشة القفل -->
+  <div id="lockScreen" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/95">
+    <div class="w-full max-w-sm glass rounded-3xl p-6 space-y-5 shadow-2xl">
+      <div class="text-center space-y-1">
+        <div class="w-14 h-14 mx-auto rounded-2xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-2xl">🔒</div>
+        <h1 class="text-xl font-bold">الغرفة الخاصة</h1>
+        <p class="text-xs text-slate-400">أدخل كلمة المرور للوصول إلى الدردشة والمكالمات</p>
+      </div>
+
+      <div class="space-y-3">
+        <input id="passInput" type="password" placeholder="كلمة المرور (الافتراضية: 1234)"
+          class="w-full px-4 py-3 rounded-2xl bg-slate-900 border border-slate-700 focus:border-sky-400 outline-none text-sm" />
+        <input id="nickInput" type="text" placeholder="اسمك داخل الغرفة (مثال: أحمد)"
+          class="w-full px-4 py-3 rounded-2xl bg-slate-900 border border-slate-700 focus:border-sky-400 outline-none text-sm" />
+        <button id="unlockBtn"
+          class="w-full py-3 rounded-2xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm transition">
+          دخول الغرفة
+        </button>
+        <button id="installBtn"
+          class="hidden w-full py-2.5 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/30 text-emerald-300 font-semibold text-xs transition">
+          📲 تثبيت كبرنامج على الموبايل
+        </button>
+        <p id="lockError" class="text-xs text-rose-400 text-center min-h-[1rem]"></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- التطبيق الرئيسي -->
+  <div id="appShell" class="hidden h-full flex flex-col max-w-4xl mx-auto">
+    <!-- الهيدر -->
+    <header class="glass px-3 py-2.5 flex items-center justify-between gap-2 shrink-0">
+      <div class="flex items-center gap-2 min-w-0">
+        <span id="connDot" class="w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0"></span>
+        <div class="truncate">
+          <div class="text-sm font-bold truncate">الغرفة الخاصة</div>
+          <div id="presenceText" class="text-[11px] text-slate-400 truncate">متصل الآن</div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button id="ringPermBtn" title="تفعيل الرنة والإشعارات" class="px-2.5 py-1.5 rounded-xl bg-amber-500/15 text-amber-300 text-xs font-semibold">🔔 الرنة</button>
+        <button id="muteBtn" title="كتم صوت الإشعارات" class="px-2 py-1.5 rounded-xl bg-slate-800 text-slate-200 text-xs">🔊</button>
+        <button id="audioCallBtn" title="مكالمة صوتية" class="px-2.5 py-1.5 rounded-xl bg-emerald-500/20 text-emerald-300 text-xs font-semibold">📞</button>
+        <button id="videoCallBtn" title="مكالمة فيديو" class="px-2.5 py-1.5 rounded-xl bg-sky-500/20 text-sky-300 text-xs font-semibold">🎥</button>
+        <button id="securityBtn" title="إعدادات الأمان" class="px-2 py-1.5 rounded-xl bg-slate-800 text-slate-200 text-xs">🛡️</button>
+        <button id="lockBtn" title="قفل الغرفة" class="px-2 py-1.5 rounded-xl bg-rose-500/20 text-rose-300 text-xs">🔒</button>
+      </div>
+    </header>
+
+    <!-- شريط الستوري -->
+    <section class="px-3 py-2 border-b border-slate-800/80 flex items-center gap-3 overflow-x-auto no-scrollbar shrink-0 bg-slate-950/60">
+      <button id="addStoryBtn" class="flex flex-col items-center gap-1 shrink-0">
+        <div class="w-12 h-12 rounded-full bg-slate-800 border border-dashed border-sky-400/60 flex items-center justify-center text-lg text-sky-300">+</div>
+        <span class="text-[10px] text-slate-300">حالتي</span>
+      </button>
+      <div id="storiesList" class="flex items-center gap-3"></div>
+    </section>
+
+    <!-- شريط الرد النشط -->
+    <div id="replyBar" class="hidden px-3 py-2 bg-slate-900 border-b border-slate-800 flex items-center justify-between text-xs">
+      <div class="truncate">رد على: <span id="replyPreview" class="text-sky-300"></span></div>
+      <button id="cancelReplyBtn" class="text-rose-400 font-bold px-2">✕</button>
+    </div>
+
+    <!-- الرسائل -->
+    <main id="messagesList" class="flex-1 overflow-y-auto p-3 space-y-2.5">
+      <div class="text-center text-xs text-slate-500 py-8">
+        النسخة تعمل محليًا (معاينة فورية). لربط الموبايلين عبر الإنترنت، اربط إعدادات Firebase داخل الكود وارفع الملف على استضافة HTTPS.
+      </div>
+    </main>
+
+    <!-- مؤشر الكتابة -->
+    <div id="typingIndicator" class="hidden px-4 pb-1 text-[11px] text-sky-300">جاري الكتابة...</div>
+
+    <!-- شريط الإدخال -->
+    <footer class="glass p-2.5 flex items-center gap-2 shrink-0">
+      <label class="px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 cursor-pointer text-sm shrink-0">
+        🖼️
+        <input id="imageInput" type="file" accept="image/*" class="hidden" />
+      </label>
+      <button id="recordBtn" class="px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-sm shrink-0" title="تسجيل صوتي">🎙️</button>
+      <input id="msgInput" type="text" placeholder="اكتب رسالتك..."
+        class="flex-1 px-3.5 py-2 rounded-2xl bg-slate-900 border border-slate-700 focus:border-sky-400 outline-none text-sm" />
+      <button id="sendBtn" class="px-4 py-2 rounded-2xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm shrink-0">إرسال</button>
+    </footer>
+  </div>
+
+  <!-- نافذة الأمان -->
+  <div id="securityModal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+    <div class="glass w-full max-w-sm rounded-3xl p-5 space-y-4">
+      <h2 class="font-bold text-base">إعدادات الأمان والخصوصية</h2>
+      <div class="space-y-2 text-sm">
+        <label class="block text-xs text-slate-400">الحذف التلقائي للرسائل</label>
+        <select id="autoDeleteSelect" class="w-full p-2.5 rounded-xl bg-slate-900 border border-slate-700">
+          <option value="0">إيقاف</option>
+          <option value="60">بعد دقيقة</option>
+          <option value="600">بعد 10 دقائق</option>
+          <option value="86400">بعد 24 ساعة</option>
+        </select>
+      </div>
+      <div class="space-y-2 text-sm">
+        <label class="block text-xs text-slate-400">تغيير كلمة المرور المحلية</label>
+        <input id="newPassInput" type="text" placeholder="كلمة مرور جديدة" class="w-full p-2.5 rounded-xl bg-slate-900 border border-slate-700" />
+      </div>
+      <div class="flex gap-2">
+        <button id="saveSecurityBtn" class="flex-1 py-2.5 rounded-xl bg-sky-500 text-slate-950 font-bold text-sm">حفظ</button>
+        <button id="wipeRoomBtn" class="px-3 py-2.5 rounded-xl bg-rose-500/20 text-rose-300 text-sm">مسح الكل</button>
+        <button id="closeSecurityBtn" class="px-3 py-2.5 rounded-xl bg-slate-800 text-sm">إغلاق</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- نافذة إضافة ستوري -->
+  <div id="storyModal" class="hidden fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+    <div class="glass w-full max-w-sm rounded-3xl p-5 space-y-3">
+      <h2 class="font-bold text-base">إضافة حالة (تختفي بعد 24 ساعة)</h2>
+      <textarea id="storyText" rows="3" placeholder="اكتب حالتك النصية..." class="w-full p-3 rounded-xl bg-slate-900 border border-slate-700 text-sm"></textarea>
+      <label class="block text-xs text-sky-300 cursor-pointer">
+        أو اختر صورة للحالة
+        <input id="storyImage" type="file" accept="image/*" class="hidden" />
+      </label>
+      <div class="flex gap-2">
+        <button id="publishStoryBtn" class="flex-1 py-2.5 rounded-xl bg-sky-500 text-slate-950 font-bold text-sm">نشر</button>
+        <button id="closeStoryBtn" class="px-4 py-2.5 rounded-xl bg-slate-800 text-sm">إلغاء</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- عارض الستوري -->
+  <div id="storyViewer" class="hidden fixed inset-0 z-50 bg-black flex flex-col justify-between p-4">
+    <div class="space-y-2">
+      <div class="w-full h-1 bg-white/20 rounded-full overflow-hidden">
+        <div id="storyProgress" class="h-full bg-white w-0 transition-all duration-100"></div>
+      </div>
+      <div class="flex items-center justify-between text-sm">
+        <span id="storyAuthor" class="font-bold"></span>
+        <button id="closeViewerBtn" class="px-3 py-1 rounded-full bg-white/15">إغلاق</button>
+      </div>
+    </div>
+    <div id="storyContent" class="my-auto text-center flex items-center justify-center"></div>
+    <div class="text-center text-xs text-white/60">تختفي تلقائيًا بعد 24 ساعة</div>
+  </div>
+
+  <!-- واجهة المكالمة -->
+  <div id="callOverlay" class="hidden fixed inset-0 z-50 bg-slate-950 flex flex-col justify-between p-4">
+    <div class="flex items-center justify-between text-sm">
+      <span id="callStatus" class="font-bold text-sky-300">جاري الاتصال...</span>
+      <span id="callTimer" class="font-mono text-slate-300">00:00</span>
+    </div>
+    <div class="relative flex-1 my-3 rounded-3xl overflow-hidden bg-slate-900 flex items-center justify-center">
+      <video id="remoteVideo" autoplay playsinline class="w-full h-full object-cover"></video>
+      <video id="localVideo" autoplay playsinline muted class="w-28 h-40 object-cover rounded-2xl border border-white/20 absolute bottom-3 left-3"></video>
+      <div id="audioCallBadge" class="hidden text-center space-y-2">
+        <div class="w-20 h-20 mx-auto rounded-full bg-sky-500/20 flex items-center justify-center text-4xl">🎙️</div>
+        <div class="text-sm text-slate-300">مكالمة صوتية مباشرة</div>
+      </div>
+    </div>
+    <div class="flex items-center justify-center gap-3 pb-2">
+      <button id="toggleMicBtn" class="px-4 py-3 rounded-full bg-slate-800 text-sm">🎤</button>
+      <button id="toggleCamBtn" class="px-4 py-3 rounded-full bg-slate-800 text-sm">📷</button>
+      <button id="recordCallBtn" class="px-4 py-3 rounded-full bg-amber-500/20 text-amber-300 text-sm">⏺️ تسجيل</button>
+      <button id="hangupBtn" class="px-5 py-3 rounded-full bg-rose-600 text-white font-bold text-sm">إنهاء</button>
+    </div>
+  </div>
+
+  <!-- نافذة مكالمة واردة -->
+  <div id="incomingModal" class="hidden fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+    <div class="glass w-full max-w-xs rounded-3xl p-6 text-center space-y-4">
+      <div class="text-4xl animate-bounce">🔔</div>
+      <div id="incomingTitle" class="font-bold text-base">مكالمة واردة...</div>
+      <div class="flex gap-3">
+        <button id="acceptCallBtn" class="flex-1 py-3 rounded-2xl bg-emerald-500 text-slate-950 font-bold text-sm">رد</button>
+        <button id="rejectCallBtn" class="flex-1 py-3 rounded-2xl bg-rose-600 text-white font-bold text-sm">رفض</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const state = {
+      password: localStorage.getItem('pr_pass') || '1234',
+      nick: localStorage.getItem('pr_nick') || 'أنا',
+      muted: false,
+      autoDeleteSec: Number(localStorage.getItem('pr_autodel') || 0),
+      messages: JSON.parse(localStorage.getItem('pr_msgs') || '[]'),
+      stories: JSON.parse(localStorage.getItem('pr_stories') || '[]'),
+      replyTo: null,
+      deferredPrompt: null,
+      audioCtx: null,
+      ringTimer: null,
+      titleTimer: null,
+      callTimerInt: null,
+      callSeconds: 0,
+      localStream: null,
+      mediaRecorder: null,
+      recordedChunks: [],
+      storyTimer: null
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    // PWA Manifest ديناميكي
+    (() => {
+      const svg = encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128" rx="28" fill="#0f172a"/><text x="64" y="84" text-anchor="middle" font-size="64">🔒</text></svg>`);
+      const manifest = {
+        name: 'الغرفة الخاصة',
+        short_name: 'الغرفة',
+        start_url: '.',
+        display: 'standalone',
+        background_color: '#090d16',
+        theme_color: '#0f172a',
+        icons: [{ src: `data:image/svg+xml,${svg}`, sizes: '128x128', type: 'image/svg+xml' }]
+      };
+      const blob = new Blob([JSON.stringify(manifest)], { type: 'application/json' });
+      const link = document.createElement('link');
+      link.rel = 'manifest';
+      link.href = URL.createObjectURL(blob);
+      document.head.appendChild(link);
+    })();
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      state.deferredPrompt = e;
+      $('installBtn').classList.remove('hidden');
+    });
+
+    $('installBtn').addEventListener('click', async () => {
+      if (!state.deferredPrompt) return;
+      state.deferredPrompt.prompt();
+      await state.deferredPrompt.userChoice;
+      state.deferredPrompt = null;
+      $('installBtn').classList.add('hidden');
+    });
+
+    // صوت الرنين
+    function unlockAudio() {
+      if (!state.audioCtx) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (Ctx) state.audioCtx = new Ctx();
+      }
+      if (state.audioCtx && state.audioCtx.state === 'suspended') {
+        state.audioCtx.resume().catch(() => {});
+      }
+    }
+
+    function playTone() {
+      if (state.muted || !state.audioCtx) return;
+      const osc = state.audioCtx.createOscillator();
+      const gain = state.audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(880, state.audioCtx.currentTime);
+      gain.gain.setValueAtTime(0.12, state.audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, state.audioCtx.currentTime + 0.45);
+      osc.connect(gain);
+      gain.connect(state.audioCtx.destination);
+      osc.start();
+      osc.stop(state.audioCtx.currentTime + 0.45);
+    }
+
+    function startRing() {
+      stopRing();
+      playTone();
+      state.ringTimer = setInterval(playTone, 1400);
+      let toggle = false;
+      state.titleTimer = setInterval(() => {
+        document.title = toggle ? '🔔 مكالمة واردة!' : 'الغرفة الخاصة';
+        toggle = !toggle;
+      }, 700);
+    }
+
+    function stopRing() {
+      clearInterval(state.ringTimer);
+      clearInterval(state.titleTimer);
+      state.ringTimer = null;
+      state.titleTimer = null;
+      document.title = 'الغرفة الخاصة';
+    }
+
+    $('ringPermBtn').addEventListener('click', async () => {
+      unlockAudio();
+      playTone();
+      if ('Notification' in window && Notification.permission === 'default') {
+        await Notification.requestPermission();
+      }
+    });
+
+    $('muteBtn').addEventListener('click', () => {
+      state.muted = !state.muted;
+      $('muteBtn').textContent = state.muted ? '🔇' : '🔊';
+    });
+
+    // الدخول والقفل
+    $('unlockBtn').addEventListener('click', () => {
+      const p = $('passInput').value.trim();
+      const n = $('nickInput').value.trim() || state.nick;
+      if (p !== state.password) {
+        $('lockError').textContent = 'كلمة المرور غير صحيحة';
+        return;
+      }
+      state.nick = n;
+      localStorage.setItem('pr_nick', n);
+      $('lockError').textContent = '';
+      $('lockScreen').classList.add('hidden');
+      $('appShell').classList.remove('hidden');
+      unlockAudio();
+      renderAll();
+    });
+
+    $('lockBtn').addEventListener('click', () => {
+      $('appShell').classList.add('hidden');
+      $('lockScreen').classList.remove('hidden');
+      $('passInput').value = '';
+    });
+
+    // حفظ الرسائل والستوري
+    function saveData() {
+      localStorage.setItem('pr_msgs', JSON.stringify(state.messages));
+      localStorage.setItem('pr_stories', JSON.stringify(state.stories));
+    }
+
+    function purgeExpired() {
+      const now = Date.now();
+      state.stories = state.stories.filter(s => now - s.createdAt < 86400000);
+      if (state.autoDeleteSec > 0) {
+        state.messages = state.messages.filter(m => (now - m.createdAt) / 1000 < state.autoDeleteSec);
+      }
+    }
+
+    function renderMessages() {
+      purgeExpired();
+      const box = $('messagesList');
+      if (!state.messages.length) {
+        box.innerHTML = '<div class="text-center text-xs text-slate-500 py-8">لا توجد رسائل بعد. ابدأ المحادثة.</div>';
+        return;
+      }
+      box.innerHTML = state.messages.map((m, idx) => `
+        <div class="group rounded-2xl p-3 max-w-[85%] ${m.sender === state.nick ? 'bg-sky-500/20 border border-sky-400/30 mr-auto' : 'bg-slate-900 border border-slate-800 ml-auto'}">
+          <div class="flex items-center justify-between gap-3 text-[11px] text-slate-400 mb-1">
+            <span>${m.sender}</span>
+            <div class="flex gap-2">
+              <button onclick="setReply(${idx})" class="hover:text-sky-300">رد</button>
+              <button onclick="reactMsg(${idx})" class="hover:text-rose-300">❤️</button>
+              <button onclick="deleteMsg(${idx})" class="hover:text-rose-400">حذف</button>
+            </div>
+          </div>
+          ${m.reply ? `<div class="text-[11px] px-2 py-1 rounded-lg bg-black/30 text-slate-300 mb-1.5 border-r-2 border-sky-400">${m.reply}</div>` : ''}
+          ${m.image ? `<img src="${m.image}" class="rounded-xl max-h-60 object-cover mb-1" />` : ''}
+          ${m.audio ? `<audio controls src="${m.audio}" class="w-full h-9"></audio>` : ''}
+          ${m.text ? `<div class="text-sm whitespace-pre-wrap">${m.text}</div>` : ''}
+          ${m.likes ? `<div class="text-xs mt-1">❤️ ${m.likes}</div>` : ''}
+        </div>
+      `).join('');
+      box.scrollTop = box.scrollHeight;
+    }
+
+    window.setReply = (idx) => {
+      const m = state.messages[idx];
+      if (!m) return;
+      state.replyTo = m.text || 'مرفق';
+      $('replyPreview').textContent = state.replyTo;
+      $('replyBar').classList.remove('hidden');
+    };
+
+    window.reactMsg = (idx) => {
+      if (!state.messages[idx]) return;
+      state.messages[idx].likes = (state.messages[idx].likes || 0) + 1;
+      saveData();
+      renderMessages();
+    };
+
+    window.deleteMsg = (idx) => {
+      state.messages.splice(idx, 1);
+      saveData();
+      renderMessages();
+    };
+
+    $('cancelReplyBtn').addEventListener('click', () => {
+      state.replyTo = null;
+      $('replyBar').classList.add('hidden');
+    });
+
+    function sendMessage(payload = {}) {
+      const text = $('msgInput').value.trim();
+      if (!text && !payload.image && !payload.audio) return;
+      state.messages.push({
+        sender: state.nick,
+        text,
+        reply: state.replyTo,
+        createdAt: Date.now(),
+        ...payload
+      });
+      $('msgInput').value = '';
+      state.replyTo = null;
+      $('replyBar').classList.add('hidden');
+      saveData();
+      renderMessages();
+    }
+
+    $('sendBtn').addEventListener('click', () => sendMessage());
+    $('msgInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') sendMessage();
+    });
+
+    // ضغط الصور
+    function compressImage(file, maxW = 900) {
+      return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const img = new Image();
+          img.onload = () => {
+            const scale = Math.min(1, maxW / img.width);
+            const canvas = document.createElement('canvas');
+            canvas.width = img.width * scale;
+            canvas.height = img.height * scale;
+            canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+            resolve(canvas.toDataURL('image/jpeg', 0.72));
+          };
+          img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    $('imageInput').addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const image = await compressImage(file);
+      sendMessage({ image });
+      e.target.value = '';
+    });
+
+    // تسجيل صوتي سريع
+    let voiceRec = null;
+    let voiceChunks = [];
+    $('recordBtn').addEventListener('click', async () => {
+      if (!voiceRec) {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          voiceChunks = [];
+          voiceRec = new MediaRecorder(stream);
+          voiceRec.ondataavailable = (e) => voiceChunks.push(e.data);
+          voiceRec.onstop = () => {
+            const blob = new Blob(voiceChunks, { type: 'audio/webm' });
+            const reader = new FileReader();
+            reader.onload = () => sendMessage({ audio: reader.result });
+            reader.readAsDataURL(blob);
+            stream.getTracks().forEach(t => t.stop());
+            voiceRec = null;
+            $('recordBtn').textContent = '🎙️';
+          };
+          voiceRec.start();
+          $('recordBtn').textContent = '⏹️';
+        } catch {
+          $('typingIndicator').textContent = 'تعذر الوصول للمايكروفون';
+          $('typingIndicator').classList.remove('hidden');
+        }
+      } else {
+        voiceRec.stop();
+      }
+    });
+
+    // الستوري
+    function renderStories() {
+      purgeExpired();
+      const wrap = $('storiesList');
+      wrap.innerHTML = state.stories.map((s, i) => `
+        <button onclick="openStory(${i})" class="flex flex-col items-center gap-1 shrink-0">
+          <div class="story-ring w-12 h-12">
+            <div class="w-full h-full rounded-full bg-slate-900 flex items-center justify-center overflow-hidden text-xs font-bold">
+              ${s.image ? `<img src="${s.image}" class="w-full h-full object-cover" />` : (s.author || 'ح')[0]}
+            </div>
+          </div>
+          <span class="text-[10px] text-slate-300 max-w-[56px] truncate">${s.author}</span>
+        </button>
+      `).join('');
+    }
+
+    $('addStoryBtn').addEventListener('click', () => $('storyModal').classList.remove('hidden'));
+    $('closeStoryBtn').addEventListener('click', () => $('storyModal').classList.add('hidden'));
+
+    let pendingStoryImg = null;
+    $('storyImage').addEventListener('change', async (e) => {
+      const f = e.target.files?.[0];
+      if (f) pendingStoryImg = await compressImage(f, 800);
+    });
+
+    $('publishStoryBtn').addEventListener('click', () => {
+      const text = $('storyText').value.trim();
+      if (!text && !pendingStoryImg) return;
+      state.stories.push({
+        author: state.nick,
+        text,
+        image: pendingStoryImg,
+        createdAt: Date.now()
+      });
+      $('storyText').value = '';
+      $('storyImage').value = '';
+      pendingStoryImg = null;
+      $('storyModal').classList.add('hidden');
+      saveData();
+      renderStories();
+    });
+
+    window.openStory = (i) => {
+      const s = state.stories[i];
+      if (!s) return;
+      $('storyAuthor').textContent = s.author;
+      $('storyContent').innerHTML = s.image
+        ? `<div class="space-y-3"><img src="${s.image}" class="max-h-[65vh] rounded-2xl mx-auto" /><p class="text-base">${s.text || ''}</p></div>`
+        : `<div class="text-2xl font-bold px-6">${s.text}</div>`;
+      $('storyViewer').classList.remove('hidden');
+      $('storyProgress').style.width = '0%';
+      clearInterval(state.storyTimer);
+      let p = 0;
+      state.storyTimer = setInterval(() => {
+        p += 2;
+        $('storyProgress').style.width = `${p}%`;
+        if (p >= 100) closeStory();
+      }, 100);
+    };
+
+    function closeStory() {
+      clearInterval(state.storyTimer);
+      $('storyViewer').classList.add('hidden');
+    }
+    $('closeViewerBtn').addEventListener('click', closeStory);
+
+    // إعدادات الأمان
+    $('securityBtn').addEventListener('click', () => {
+      $('autoDeleteSelect').value = String(state.autoDeleteSec);
+      $('securityModal').classList.remove('hidden');
+    });
+    $('closeSecurityBtn').addEventListener('click', () => $('securityModal').classList.add('hidden'));
+    $('saveSecurityBtn').addEventListener('click', () => {
+      state.autoDeleteSec = Number($('autoDeleteSelect').value);
+      localStorage.setItem('pr_autodel', String(state.autoDeleteSec));
+      const np = $('newPassInput').value.trim();
+      if (np) {
+        state.password = np;
+        localStorage.setItem('pr_pass', np);
+        $('newPassInput').value = '';
+      }
+      $('securityModal').classList.add('hidden');
+      renderMessages();
+    });
+    $('wipeRoomBtn').addEventListener('click', () => {
+      state.messages = [];
+      state.stories = [];
+      saveData();
+      renderAll();
+      $('securityModal').classList.add('hidden');
+    });
+
+    // المكالمات (معاينة واجهة + تسجيل صوتي)
+    async function startCall(withVideo) {
+      unlockAudio();
+      $('callOverlay').classList.remove('hidden');
+      $('audioCallBadge').classList.toggle('hidden', withVideo);
+      $('callStatus').textContent = withVideo ? 'مكالمة فيديو...' : 'مكالمة صوتية...';
+      try {
+        state.localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: withVideo });
+        $('localVideo').srcObject = state.localStream;
+      } catch {
+        $('callStatus').textContent = 'تعذر فتح الكاميرا/المايك (تحقق من الأذونات)';
+      }
+      state.callSeconds = 0;
+      clearInterval(state.callTimerInt);
+      state.callTimerInt = setInterval(() => {
+        state.callSeconds++;
+        const m = String(Math.floor(state.callSeconds / 60)).padStart(2, '0');
+        const s = String(state.callSeconds % 60).padStart(2, '0');
+        $('callTimer').textContent = `${m}:${s}`;
+      }, 1000);
+    }
+
+    $('audioCallBtn').addEventListener('click', () => startCall(false));
+    $('videoCallBtn').addEventListener('click', () => startCall(true));
+
+    $('toggleMicBtn').addEventListener('click', () => {
+      const track = state.localStream?.getAudioTracks()?.[0];
+      if (track) track.enabled = !track.enabled;
+    });
+    $('toggleCamBtn').addEventListener('click', () => {
+      const track = state.localStream?.getVideoTracks()?.[0];
+      if (track) track.enabled = !track.enabled;
+    });
+
+    $('recordCallBtn').addEventListener('click', () => {
+      if (!state.localStream) return;
+      if (!state.mediaRecorder) {
+        state.recordedChunks = [];
+        state.mediaRecorder = new MediaRecorder(state.localStream);
+        state.mediaRecorder.ondataavailable = (e) => state.recordedChunks.push(e.data);
+        state.mediaRecorder.onstop = () => {
+          const blob = new Blob(state.recordedChunks, { type: 'audio/webm' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `call-${Date.now()}.webm`;
+          a.click();
+          state.mediaRecorder = null;
+          $('recordCallBtn').textContent = '⏺️ تسجيل';
+        };
+        state.mediaRecorder.start();
+        $('recordCallBtn').textContent = '⏹️ إيقاف';
+      } else {
+        state.mediaRecorder.stop();
+      }
+    });
+
+    $('hangupBtn').addEventListener('click', () => {
+      clearInterval(state.callTimerInt);
+      if (state.mediaRecorder && state.mediaRecorder.state !== 'inactive') state.mediaRecorder.stop();
+      state.localStream?.getTracks().forEach(t => t.stop());
+      state.localStream = null;
+      $('localVideo').srcObject = null;
+      $('callOverlay').classList.add('hidden');
+      stopRing();
+    });
+
+    $('acceptCallBtn').addEventListener('click', () => {
+      $('incomingModal').classList.add('hidden');
+      stopRing();
+      startCall(true);
+    });
+    $('rejectCallBtn').addEventListener('click', () => {
+      $('incomingModal').classList.add('hidden');
+      stopRing();
+    });
+
+    function renderAll() {
+      renderStories();
+      renderMessages();
+    }
+  </script>
+</body>
+</html>
